@@ -2451,7 +2451,11 @@ function updateRain(dt) {
 }
 
 function createLightningBolt() {
-  lightningBoltGroup.clear();
+  for (const child of [...lightningBoltGroup.children]) {
+    if (child.geometry) child.geometry.dispose();
+    lightningBoltGroup.remove(child);
+  }
+  lightningBoltMaterial.opacity = 1;
   const originX = aircraft.position.x + (Math.random() - 0.5) * 1500;
   const originZ = aircraft.position.z + (Math.random() - 0.5) * 1500;
   lightningBoltGroup.position.set(originX, 0, originZ);
