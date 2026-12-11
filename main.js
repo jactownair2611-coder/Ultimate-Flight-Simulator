@@ -3249,7 +3249,9 @@ function updateHUD() {
     vertical: `${Math.round(verticalSpeed * 196.85)} ft/min`,
     gear: " DOWN",
     flaps: flaps ? " EXTENDED" : " UP",
-    aoa: `${THREE.MathUtils.radToDeg(angleOfAttack).toFixed(1)}°`
+    aoa: `${THREE.MathUtils.radToDeg(angleOfAttack).toFixed(1)}°`,
+    weather: weatherModes[currentWeather].toUpperCase(),
+    turbulence: `${turbulenceLevel}/100`
   };
 
   // Update the existing simulator HUD
