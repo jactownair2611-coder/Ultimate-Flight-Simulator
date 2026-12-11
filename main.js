@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { createA320 } from "./aircraft/a320.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
-console.log("ULTIMATE FLIGHT SIMULATOR - VERSION 0.6.2");
+console.log("SKYREACH FLIGHT SIM - VERSION 1.1 ATMOSPHERE OVERHAUL");
 
 // ============================================
 // SCENE
@@ -2130,12 +2130,16 @@ const moonMesh = new THREE.Mesh(
 scene.add(moonMesh);
 
 // Sky colors
-const cycleNightColor = new THREE.Color(0x09152d);
-const cycleDawnColor = new THREE.Color(0xe99b79);
-const cycleDayColor = new THREE.Color(0x87bce8);
-const cycleDuskColor = new THREE.Color(0xc97864);
-
+const cycleNightColor = new THREE.Color(0x071225);
+const cycleBlueHourColor = new THREE.Color(0x354d78);
+const cycleDawnColor = new THREE.Color(0xe58b83);
+const cycleGoldenColor = new THREE.Color(0xffb36b);
+const cycleDayColor = new THREE.Color(0x79b9e8);
+const cycleDuskColor = new THREE.Color(0xc96858);
+const cyclePinkColor = new THREE.Color(0x9d5575);
 const cycleSkyColor = new THREE.Color();
+const cycleWhite = new THREE.Color(0xffffff);
+const cycleWarmSun = new THREE.Color(0xffa36e);
 
 // ============================================
 // NIGHT SKY STARS
@@ -2190,87 +2194,57 @@ scene.add(starField);
 // ============================================
 
 function updateDayNight(dt) {
-  simulatorTime += dt / secondsPerGameHour;
-
-  if (simulatorTime >= 24) {
-    simulatorTime -= 24;
-  }
-
-  // Sun rises at 06:00 and sets at 18:00
-  const sunAngle =
-    ((simulatorTime - 6) / 12) * Math.PI;
-
+  simulatorTime = (simulatorTime + dt / secondsPerGameHour) % 24;
+  const sunAngle = ((simulatorTime - 6) / 12) * Math.PI;
   const sunHeight = Math.sin(sunAngle);
-
-  const daylight = THREE.MathUtils.clamp(
-    sunHeight,
-    0,
-    1
-  );
-
-  // Position the sun
+  const daylight = THREE.MathUtils.smoothstep(sunHeight, -0.12, 0.28);
   const skyRadius = 4200;
 
-  sunMesh.position.set(
-    Math.cos(sunAngle) * skyRadius,
-    sunHeight * 3200,
-    -1200
-  );
-
-  // Position the moon opposite the sun
-  moonMesh.position.set(
-    -sunMesh.position.x,
-    -sunMesh.position.y,
-    -1200
-  );
-
-  sunMesh.visible = sunHeight > 0;
-  moonMesh.visible = sunHeight <= 0;
-
-  // Move directional light with the sun
+  sunMesh.position.set(Math.cos(sunAngle) * skyRadius, sunHeight * 3200, -1200);
+  moonMesh.position.set(-sunMesh.position.x, -sunMesh.position.y, -1200);
+  sunMesh.visible = sunHeight > -0.08;
+  moonMesh.visible = sunHeight <= -0.02;
   cycleSunLight.position.copy(sunMesh.position);
 
-  // Sunrise and sunset colors
-  const sunriseAmount = Math.exp(
-    -Math.pow((simulatorTime - 6) / 1.5, 2)
+  const hourDistance = (a, b) => {
+    const d = Math.abs(a - b);
+    return Math.min(d, 24 - d);
+  };
+  const dawnGlow = Math.exp(-Math.pow(hourDistance(simulatorTime, 6) / 1.45, 2));
+  const duskGlow = Math.exp(-Math.pow(hourDistance(simulatorTime, 18) / 1.55, 2));
+  const blueHour = Math.max(
+    Math.exp(-Math.pow(hourDistance(simulatorTime, 5.25) / 1.0, 2)),
+    Math.exp(-Math.pow(hourDistance(simulatorTime, 19.0) / 1.0, 2))
+  );
+  const goldenHour = Math.max(
+    Math.exp(-Math.pow(hourDistance(simulatorTime, 7.0) / 1.25, 2)),
+    Math.exp(-Math.pow(hourDistance(simulatorTime, 17.0) / 1.25, 2))
   );
 
-  const sunsetAmount = Math.exp(
-    -Math.pow((simulatorTime - 18) / 1.5, 2)
-  );
-
-  // Blend night into daytime
-  cycleSkyColor.copy(cycleNightColor).lerp(
-    cycleDayColor,
-    daylight
-  );
-
-  // Add warm sunrise/sunset colors
-  cycleSkyColor.lerp(
-    cycleDawnColor,
-    sunriseAmount * 0.8
-  );
-
-  cycleSkyColor.lerp(
-    cycleDuskColor,
-    sunsetAmount * 0.8
-  );
-
+  cycleSkyColor.copy(cycleNightColor).lerp(cycleDayColor, daylight);
+  cycleSkyColor.lerp(cycleBlueHourColor, blueHour * 0.72);
+  cycleSkyColor.lerp(cycleDawnColor, dawnGlow * 0.78);
+  cycleSkyColor.lerp(cycleDuskColor, duskGlow * 0.78);
+  cycleSkyColor.lerp(cyclePinkColor, Math.max(dawnGlow, duskGlow) * 0.22);
+  cycleSkyColor.lerp(cycleGoldenColor, goldenHour * 0.36);
   scene.background.copy(cycleSkyColor);
 
   if (scene.fog) {
     scene.fog.color.copy(cycleSkyColor);
+    const weatherFog = currentWeather >= 5 ? 0.48 :
+      currentWeather === 4 ? 0.62 :
+      currentWeather === 3 ? 0.72 :
+      currentWeather === 2 ? 0.82 : 1;
+    scene.fog.near = THREE.MathUtils.lerp(350, 1800, weatherFog);
+    scene.fog.far = THREE.MathUtils.lerp(1700, 9000, weatherFog);
   }
 
-  // Adjust world lighting
-  cycleAmbientLight.intensity =
-    0.12 + daylight * 0.95;
-
-  cycleSunLight.intensity =
-    0.05 + daylight * 2.0;
-
-  starMaterial.opacity =
-    1 - daylight;
+  cycleAmbientLight.intensity = 0.10 + daylight * 0.92;
+  cycleAmbientLight.color.copy(cycleWhite).lerp(cycleWarmSun, Math.max(dawnGlow, duskGlow) * 0.55);
+  cycleSunLight.intensity = 0.03 + daylight * 2.15;
+  cycleSunLight.color.copy(cycleWhite).lerp(cycleWarmSun, Math.max(dawnGlow, duskGlow) * 0.82);
+  cloudMaterial.color.copy(cycleWhite).lerp(cycleWarmSun, Math.max(dawnGlow, duskGlow) * 0.24);
+  starMaterial.opacity = 1 - daylight;
 }
 
 // ============================================
@@ -2304,17 +2278,13 @@ console.log("VERSION 0.9.4 DAY NIGHT CYCLE LOADED");
 // VERSION 1.0 - DYNAMIC WEATHER SYSTEM
 // ============================================
 
-const weatherModes = [
-  "clear",
-  "cloudy",
-  "rain",
-  "storm"
-];
-
+const weatherModes = ["clear", "cloudy", "drizzle", "rain", "heavy rain", "storm"];
 let currentWeather = 0;
-
 let weatherWindX = 0;
 let weatherWindZ = 0;
+let rainIntensity = 0;
+let turbulenceLevel = 25;
+let turbulenceUserSet = false;
 // Weather flight physics
 const weatherWindVector = new THREE.Vector3();
 const weatherAirVelocity = new THREE.Vector3();
@@ -2369,8 +2339,20 @@ const rainSystem = new THREE.LineSegments(
 
 rainSystem.visible = false;
 rainSystem.frustumCulled = false;
-
 scene.add(rainSystem);
+
+const lightningBoltGroup = new THREE.Group();
+scene.add(lightningBoltGroup);
+const lightningBoltMaterial = new THREE.LineBasicMaterial({
+  color: 0xdcecff, transparent: true, opacity: 1
+});
+const lightningFlash = new THREE.PointLight(0xc9dcff, 0, 4200, 1.4);
+scene.add(lightningFlash);
+const lightningAmbient = new THREE.AmbientLight(0x9ebfff, 0);
+scene.add(lightningAmbient);
+let lightningTimer = 7;
+let lightningLife = 0;
+let lightningPeak = 0;
 
 // ============================================
 // WEATHER SETTINGS
@@ -2378,65 +2360,54 @@ scene.add(rainSystem);
 
 function setWeather(mode) {
   currentWeather = weatherModes.indexOf(mode);
-
-  if (currentWeather < 0) {
-    currentWeather = 0;
-  }
-
+  if (currentWeather < 0) currentWeather = 0;
   weatherWindX = 0;
   weatherWindZ = 0;
+  rainIntensity = 0;
+
+  if (!turbulenceUserSet) {
+    turbulenceLevel = [8, 16, 24, 42, 68, 88][currentWeather] ?? 20;
+  }
 
   switch (mode) {
     case "clear":
-      rainSystem.visible = false;
-      cloudMaterial.opacity = 0.35;
-
-      if (scene.fog) {
-        scene.fog.near = 1800;
-        scene.fog.far = 9000;
-      }
+      cloudMaterial.opacity = 0.34;
       break;
-
     case "cloudy":
-      rainSystem.visible = false;
-      cloudMaterial.opacity = 0.9;
-
-      if (scene.fog) {
-        scene.fog.near = 1200;
-        scene.fog.far = 6500;
-      }
+      cloudMaterial.opacity = 0.88;
+      weatherWindX = 3;
+      weatherWindZ = 1;
       break;
-
+    case "drizzle":
+      rainIntensity = 0.18;
+      cloudMaterial.opacity = 0.92;
+      weatherWindX = 7;
+      weatherWindZ = 3;
+      break;
     case "rain":
-      rainSystem.visible = true;
-      rainMaterial.opacity = 0.55;
-      cloudMaterial.opacity = 0.95;
-
-      weatherWindX = 12;
-      weatherWindZ = 5;
-
-      if (scene.fog) {
-        scene.fog.near = 500;
-        scene.fog.far = 3500;
-      }
+      rainIntensity = 0.43;
+      cloudMaterial.opacity = 0.96;
+      weatherWindX = 13;
+      weatherWindZ = 6;
       break;
-
-    case "storm":
-      rainSystem.visible = true;
-      rainMaterial.opacity = 0.85;
+    case "heavy rain":
+      rainIntensity = 0.76;
       cloudMaterial.opacity = 1;
-
-      weatherWindX = 28;
-      weatherWindZ = 14;
-
-      if (scene.fog) {
-        scene.fog.near = 250;
-        scene.fog.far = 2000;
-      }
+      weatherWindX = 22;
+      weatherWindZ = 11;
+      break;
+    case "storm":
+      rainIntensity = 1;
+      cloudMaterial.opacity = 1;
+      weatherWindX = 34;
+      weatherWindZ = 18;
       break;
   }
 
-  console.log("WEATHER:", mode.toUpperCase());
+  rainSystem.visible = rainIntensity > 0;
+  rainMaterial.opacity = 0.12 + rainIntensity * 0.72;
+  rainMaterial.color.setHex(currentWeather >= 4 ? 0xd9e8ff : 0xc9e4ff);
+  console.log("WEATHER:", mode.toUpperCase(), "| RAIN:", Math.round(rainIntensity * 100) + "%");
 }
 
 // ============================================
@@ -2444,67 +2415,123 @@ function setWeather(mode) {
 // ============================================
 
 function updateRain(dt) {
-  if (!rainSystem.visible) return;
-
-  // Keep rain around the aircraft
+  if (!rainSystem.visible || rainIntensity <= 0) return;
   rainSystem.position.copy(aircraft.position);
+  const activeParticles = Math.floor(rainCount * rainIntensity);
+  const fallSpeed = 150 + rainIntensity * 260;
+  const streakLength = 7 + rainIntensity * 18;
 
   for (let i = 0; i < rainCount; i++) {
+    const index = i * 6;
+    if (i >= activeParticles) {
+      for (let j = 0; j < 6; j++) rainPositions[index + j] = 100000;
+      continue;
+    }
     const particle = rainVelocities[i];
-
     particle.x -= weatherWindX * dt;
-    particle.y -= 300 * dt;
+    particle.y -= fallSpeed * dt;
     particle.z -= weatherWindZ * dt;
-
-    // Recycle rain above the aircraft
     if (particle.y < -40) {
       particle.y = 400 + Math.random() * 100;
       particle.x = (Math.random() - 0.5) * 700;
       particle.z = (Math.random() - 0.5) * 700;
     }
-
-    // Keep particles inside the weather area
     if (particle.x < -350) particle.x += 700;
     if (particle.x > 350) particle.x -= 700;
-
     if (particle.z < -350) particle.z += 700;
     if (particle.z > 350) particle.z -= 700;
-
-    const index = i * 6;
-
     rainPositions[index] = particle.x;
     rainPositions[index + 1] = particle.y;
     rainPositions[index + 2] = particle.z;
-
-    rainPositions[index + 3] =
-      particle.x - weatherWindX * 0.035;
-
-    rainPositions[index + 4] =
-      particle.y - 18;
-
-    rainPositions[index + 5] =
-      particle.z - weatherWindZ * 0.035;
+    rainPositions[index + 3] = particle.x - weatherWindX * 0.055;
+    rainPositions[index + 4] = particle.y - streakLength;
+    rainPositions[index + 5] = particle.z - weatherWindZ * 0.055;
   }
-
   rainGeometry.attributes.position.needsUpdate = true;
+}
+
+function createLightningBolt() {
+  lightningBoltGroup.clear();
+  const originX = aircraft.position.x + (Math.random() - 0.5) * 1500;
+  const originZ = aircraft.position.z + (Math.random() - 0.5) * 1500;
+  lightningBoltGroup.position.set(originX, 0, originZ);
+  const points = [new THREE.Vector3(0, 1050, 0)];
+  let x = 0, z = 0, y = 1050;
+  while (y > 12) {
+    x += (Math.random() - 0.5) * 95;
+    z += (Math.random() - 0.5) * 65;
+    y -= 65 + Math.random() * 105;
+    points.push(new THREE.Vector3(x, Math.max(12, y), z));
+  }
+  lightningBoltGroup.add(new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints(points),
+    lightningBoltMaterial
+  ));
+  for (let i = 2; i < points.length - 2; i += 3) {
+    const end = points[i].clone().add(new THREE.Vector3(
+      (Math.random() - 0.5) * 190, -70 - Math.random() * 120,
+      (Math.random() - 0.5) * 150
+    ));
+    lightningBoltGroup.add(new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([points[i], end]),
+      lightningBoltMaterial
+    ));
+  }
+  lightningBoltGroup.visible = true;
+  lightningFlash.position.set(originX, 360, originZ);
+  lightningPeak = 3.5 + Math.random() * 3.5;
+  lightningLife = 0.32;
+  lightningAmbient.intensity = lightningPeak * 0.22;
+  lightningFlash.intensity = lightningPeak * 260;
+}
+
+function updateLightning(dt) {
+  if (currentWeather !== 5) {
+    lightningBoltGroup.visible = false;
+    lightningFlash.intensity = 0;
+    lightningAmbient.intensity = 0;
+    lightningLife = 0;
+    return;
+  }
+  lightningTimer -= dt;
+  if (lightningTimer <= 0) {
+    createLightningBolt();
+    lightningTimer = 7 + Math.random() * 17;
+  }
+  if (lightningLife > 0) {
+    lightningLife -= dt;
+    const fade = Math.max(0, lightningLife / 0.32);
+    lightningFlash.intensity = lightningPeak * 260 * fade;
+    lightningAmbient.intensity = lightningPeak * 0.22 * fade;
+    lightningBoltMaterial.opacity = fade;
+    if (lightningLife <= 0) {
+      lightningBoltGroup.visible = false;
+      lightningFlash.intensity = 0;
+      lightningAmbient.intensity = 0;
+    }
+  }
 }
 
 // ============================================
 // WEATHER CONTROL
 // ============================================
 
-// Press Y to cycle through weather conditions
+// Press Y to cycle weather. Use - and = to adjust turbulence from 1 to 100.
 window.addEventListener("keydown", (event) => {
   if (event.repeat) return;
-
   if (event.key.toLowerCase() === "y") {
-    currentWeather++;
-
-    if (currentWeather >= weatherModes.length) {
-      currentWeather = 0;
-    }
-
+    currentWeather = (currentWeather + 1) % weatherModes.length;
     setWeather(weatherModes[currentWeather]);
+  }
+  if (event.key === "-" || event.key === "_") {
+    turbulenceUserSet = true;
+    turbulenceLevel = Math.max(1, turbulenceLevel - 5);
+    console.log("TURBULENCE:", turbulenceLevel + "/100");
+  }
+  if (event.key === "=" || event.key === "+") {
+    turbulenceUserSet = true;
+    turbulenceLevel = Math.min(100, turbulenceLevel + 5);
+    console.log("TURBULENCE:", turbulenceLevel + "/100");
   }
 });
 
@@ -3048,28 +3075,39 @@ if (autopilot.enabled) {
     }
   }
 
-  // WEATHER TURBULENCE
-  if (airborne && currentWeather >= 2) {
+  // CLOUD- AND WEATHER-BASED TURBULENCE (USER SCALE 1-100)
+  if (airborne) {
     weatherTurbulenceClock += dt;
-
-    const turbulenceStrength =
-      currentWeather === 3 ? 2.0 : 0.55;
-
-    const turbulenceX =
-      Math.sin(weatherTurbulenceClock * 2.7) *
+    const cloudLayerCenter = 750;
+    const cloudLayerHalfDepth = 360;
+    const cloudProximity = 1 - THREE.MathUtils.clamp(
+      Math.abs(aircraft.position.y - cloudLayerCenter) / cloudLayerHalfDepth,
+      0, 1
+    );
+    const weatherFactor = currentWeather === 5 ? 1.25 :
+      currentWeather === 4 ? 1.0 :
+      currentWeather === 3 ? 0.78 :
+      currentWeather === 2 ? 0.58 :
+      currentWeather === 1 ? 0.38 : 0.22;
+    const userIntensity = turbulenceLevel / 100;
+    const cloudFactor = 0.12 + cloudProximity * 0.88;
+    const turbulenceStrength = (0.04 + userIntensity * 2.7) *
+      cloudFactor * weatherFactor;
+    const turbulenceX = Math.sin(weatherTurbulenceClock * 2.7) *
       Math.sin(weatherTurbulenceClock * 0.8);
-
-    const turbulenceY =
-      Math.sin(weatherTurbulenceClock * 3.8) *
+    const turbulenceY = Math.sin(weatherTurbulenceClock * 3.8) *
       Math.cos(weatherTurbulenceClock * 1.2);
-
-    const turbulenceZ =
-      Math.cos(weatherTurbulenceClock * 2.1) *
+    const turbulenceZ = Math.cos(weatherTurbulenceClock * 2.1) *
       Math.sin(weatherTurbulenceClock * 0.7);
-
     acceleration.x += turbulenceX * turbulenceStrength;
     acceleration.y += turbulenceY * turbulenceStrength;
     acceleration.z += turbulenceZ * turbulenceStrength;
+    rollTarget = THREE.MathUtils.clamp(
+      rollTarget + turbulenceX * turbulenceStrength * dt * 0.055, -0.8, 0.8
+    );
+    pitchTarget = THREE.MathUtils.clamp(
+      pitchTarget + turbulenceY * turbulenceStrength * dt * 0.035, -0.2, 0.4
+    );
   }
 
   // WING FLEX RESPONSE
@@ -3260,6 +3298,7 @@ updateClouds(dt);
 updateRoadTraffic(dt);
 updateDayNight(dt);
 updateRain(dt);
+updateLightning(dt);
 updateCamera();
 updateHUD();
 
